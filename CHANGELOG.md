@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.1 (2026-12-15)
+
+Migration of live SGS catalog search to BCB's new OData v4 API (Comunicado BCB nº 46.468).
+
+- Migrated `BCBClient.search_catalog()` from the retired legacy HTML form at
+  `www3.bcb.gov.br/sgspub/localizarseries/localizarSeries.do` to the new SGS
+  OData v4 `Series` endpoint (`https://www3.bcb.gov.br/sgspub/rest/odata/Series`).
+- Replaced `SGS_SEARCH_URL` and `SGS_SEARCH_HOME` in `bcb_mcp.config` with
+  `SGS_ODATA_URL`, removing session-cookie handling and HTML table parsing.
+- Added direct numeric ID lookup (`Codigo eq <id>`), multi-word filtering
+  (`contains(tolower(Nome),...)`), active-first ordering (`Situacao asc,Codigo asc`),
+  Portuguese-to-English frequency normalization, and `status` / `name_pt` fields
+  on online catalog matches.
+- Updated `scripts/build_dictionary.py --refresh` to query series by ID via
+  SGS OData and refresh `name_pt` and `frequency`.
+- Updated tool descriptions, hints, and documentation to note that the live
+  BCB-SGS OData catalog uses Portuguese series names.
+
 ## 0.2.0 (2026-11-21)
 
 New analytical tools, Boletim Focus market expectations, and engine-level hardening.

@@ -1,9 +1,10 @@
-"""Async clients for the two BCB endpoints used by bcb-mcp.
+"""Async clients for the BCB endpoints used by bcb-mcp.
 
-1. Data API (JSON):  https://api.bcb.gov.br/dados/serie/bcdata.sgs.{id}/dados
-2. SGS catalog search (HTML form): https://www3.bcb.gov.br/sgspub/...
+1. SGS Data API (JSON):      https://api.bcb.gov.br/dados/serie/bcdata.sgs.{id}/dados
+2. SGS Catalog API (OData):  https://www3.bcb.gov.br/sgspub/rest/odata/Series
+3. Olinda Focus API (OData): https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata
 
-Both are public and unauthenticated, but the data API caps a single request at
+All are public and unauthenticated, but the SGS data API caps a single request at
 about ten years of daily data, so long spans are fetched in chunks.
 """
 
@@ -11,9 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import html as html_lib
 import logging
-import re
 import time
 import urllib.parse
 from typing import Any
@@ -28,10 +27,20 @@ from .config import (
     MIN_REQUEST_INTERVAL,
     OLINDA_EXPECTATIVAS_URL,
     SGS_DATA_URL,
-    SGS_SEARCH_HOME,
-    SGS_SEARCH_URL,
+    SGS_ODATA_URL,
     USER_AGENT,
 )
+
+_SGS_FREQUENCY_MAP: dict[str, str] = {
+    "diária": "Daily",
+    "semanal": "Weekly",
+    "mensal": "Monthly",
+    "trimestral": "Quarterly",
+    "anual": "Annual",
+    "decendial": "Ten-day",
+    "quinzenal": "Biweekly",
+    "semestral": "Semiannual",
+}
 
 FOCUS_ENDPOINTS: dict[str, str] = {
     "annual": "ExpectativasMercadoAnuais",
@@ -253,108 +262,63 @@ class BCBClient:
             raise BCBError(f"Olinda {entity}: unexpected response payload")
         return payload["value"]
 
-    # -- catalog search ------------------------------------------------------
+    # -- catalog search (SGS OData v4) ---------------------------------------
     async def search_catalog(self, text: str, max_results: int = 50) -> list[dict[str, Any]]:
-        """Search the official SGS catalog by text (English catalog names)."""
-        await self._ensure_session()
+        """Search the official BCB-SGS catalog via the SGS OData v4 Series endpoint.
+
+        Catalog series names are in Portuguese. A numeric query matches ``Codigo``
+        directly; text queries require every whitespace-separated token to appear
+        in ``Nome`` (case-insensitive, accent-sensitive on BCB's side).
+        """
+        cleaned = text.strip()
+        if not cleaned:
+            return []
+
+        if cleaned.isdigit():
+            filter_expr = f"Codigo eq {int(cleaned)}"
+        else:
+            tokens = [tok.lower().replace("'", "''") for tok in cleaned.split() if tok]
+            if not tokens:
+                return []
+            filter_expr = " and ".join(f"contains(tolower(Nome),'{tok}')" for tok in tokens)
+
+        safe_top = max(1, min(int(max_results), 500))
+        query_parts: list[tuple[str, str]] = [
+            ("$format", "json"),
+            ("$filter", filter_expr),
+            ("$orderby", "Situacao asc,Codigo asc"),
+            ("$top", str(safe_top)),
+        ]
+        # Encode spaces as %20 (OData servers reject '+' in $filter/$orderby).
+        encoded = urllib.parse.urlencode(query_parts, quote_via=urllib.parse.quote)
+        url = f"{SGS_ODATA_URL}/Series?{encoded}"
+
+        payload = await self._get_json(url)
+        if not isinstance(payload, dict) or not isinstance(payload.get("value"), list):
+            raise BCBError("SGS OData Series: unexpected response payload")
+
         rows: list[dict[str, Any]] = []
         seen: set[int] = set()
-        page = 1
-        total = 0
-        while len(rows) < max_results:
-            method = "localizarSeriesPorTexto" if page == 1 else "getPagina"
-            html_text = await self._post_search(method, text, page)
-            page_rows, total = parse_search_page(html_text)
-            fresh = [r for r in page_rows if r["id"] not in seen]
-            for row in fresh:
-                seen.add(row["id"])
-                rows.append(row)
-            if not fresh or not total or len(rows) >= total or page >= 40:
-                break
-            page += 1
-        return rows[:max_results]
-
-    async def _ensure_session(self) -> None:
-        """The legacy search service needs a session cookie."""
-        try:
-            await self._limiter.wait()
-            async with self._semaphore:
-                await self._client.get(SGS_SEARCH_HOME)
-        except httpx.HTTPError as exc:  # pragma: no cover - network dependent
-            raise BCBError(f"could not start SGS search session: {exc}") from exc
-
-    async def _post_search(self, method: str, text: str, page: int) -> str:
-        data = {
-            "texto": text,
-            "hdTipoPesquisa": "6",
-            "hdTipoOrdenacao": "0",
-            "hdNumPagina": str(page),
-            "bilQtde": "1",
-            "periodicidade": "0",
-            "fonte": "341",
-        }
-        last_error: Exception | None = None
-        for attempt in range(1, self.max_retries + 1):
-            try:
-                await self._limiter.wait()
-                async with self._semaphore:
-                    response = await self._client.post(
-                        SGS_SEARCH_URL, params={"method": method}, data=data
-                    )
-                response.raise_for_status()
-                text_body = response.content.decode("iso-8859-1", errors="replace").replace(
-                    "\x00", ""
-                )
-                if "Session expired" in text_body:
-                    await self._ensure_session()
-                    raise BCBError("SGS search session expired")
-                return text_body
-            except (httpx.HTTPError, BCBError) as exc:
-                last_error = exc
-                if attempt >= self.max_retries:
-                    break
-                await asyncio.sleep(2.0**attempt)
-        raise BCBError(f"SGS catalog search failed: {last_error}")
-
-
-# --- HTML parsing -----------------------------------------------------------
-
-_TOTAL_RE = re.compile(r"Amount of series found:.*?<b>(\d+)</b>", re.S)
-_TABLE_RE = re.compile(r"id=.tabelaSeries.", re.S)
-
-
-def _clean(fragment: str) -> str:
-    text = re.sub(r"<[^>]+>", "", fragment)
-    return " ".join(html_lib.unescape(text).split())
-
-
-def parse_search_page(page_html: str) -> tuple[list[dict[str, Any]], int]:
-    """Parse one HTML page of the SGS catalog search results."""
-    total_match = _TOTAL_RE.search(page_html)
-    total = int(total_match.group(1)) if total_match else 0
-
-    parts = _TABLE_RE.split(page_html, maxsplit=1)
-    if len(parts) < 2:
-        return [], total
-
-    rows: list[dict[str, Any]] = []
-    for chunk in parts[1].split("<tr")[1:]:
-        if "cbxSelecionaSerie" not in chunk:
-            continue
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", chunk, re.S)
-        if len(cells) < 8:
-            continue
-        id_match = re.search(r'value="(\d+)"', cells[0])
-        freq_match = re.search(r'title="([^"]+)"', cells[4])
-        rows.append(
-            {
-                "id": int(id_match.group(1)) if id_match else None,
-                "name": _clean(cells[2]),
-                "unit": _clean(cells[3]),
-                "frequency": _clean(freq_match.group(1)) if freq_match else _clean(cells[4]),
-                "first_date": _clean(cells[5]),
-                "last_date": _clean(cells[6]),
-                "source": _clean(cells[7]),
-            }
-        )
-    return [row for row in rows if row["id"] is not None], total
+        for item in payload["value"]:
+            if not isinstance(item, dict) or item.get("Codigo") is None:
+                continue
+            series_id = int(item["Codigo"])
+            if series_id in seen:
+                continue
+            seen.add(series_id)
+            raw_freq = str(item.get("Periodicidade") or "").strip()
+            frequency = _SGS_FREQUENCY_MAP.get(raw_freq.lower(), raw_freq)
+            last_val = item.get("DataUltimoValor")
+            rows.append(
+                {
+                    "id": series_id,
+                    "name": " ".join(str(item.get("Nome") or "").split()),
+                    "unit": "",
+                    "frequency": frequency,
+                    "status": str(item.get("Situacao") or "").strip(),
+                    "first_date": "",
+                    "last_date": str(last_val) if last_val else "",
+                    "source": "",
+                }
+            )
+        return rows[:safe_top]

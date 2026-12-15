@@ -242,7 +242,7 @@ class SeriesService:
                     else {
                         "id": row["id"],
                         "name": row["name"],
-                        "name_pt": "",
+                        "name_pt": row["name"],
                         "category": "uncategorised",
                         "unit": row.get("unit", ""),
                         "frequency": row.get("frequency", ""),
@@ -252,8 +252,16 @@ class SeriesService:
                     }
                 )
                 item["match"] = "bcb_catalog"
-                item["first_date"] = row.get("first_date")
-                item["last_date"] = row.get("last_date")
+                if row.get("status"):
+                    item["status"] = row["status"]
+                first_val = row.get("first_date")
+                last_val = row.get("last_date")
+                item["first_date"] = (
+                    first_val.isoformat() if hasattr(first_val, "isoformat") else first_val
+                )
+                item["last_date"] = (
+                    last_val.isoformat() if hasattr(last_val, "isoformat") else last_val
+                )
                 results.append(item)
                 online_added += 1
 
@@ -266,8 +274,9 @@ class SeriesService:
             "online_error": online_error,
             "results": results[:safe_limit],
             "hint": (
-                "Pass any 'id' to get_series(). The BCB catalog uses English names; "
-                "the bundled dictionary also understands Portuguese aliases."
+                "Pass any 'id' to get_series(). The live BCB-SGS OData catalog uses "
+                "Portuguese names; the bundled dictionary understands both English and "
+                "Portuguese aliases."
             ),
         }
 

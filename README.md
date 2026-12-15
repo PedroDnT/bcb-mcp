@@ -72,7 +72,7 @@ asyncio.run(main())
 
 | Tool | What it does |
 | --- | --- |
-| `search_series` | Natural language → SGS ids. Searches the bundled dictionary and (optionally) the live BCB catalog. |
+| `search_series` | Natural language → SGS ids. Searches the bundled dictionary and (optionally) the live BCB-SGS OData catalog. |
 | `list_categories` | Dictionary categories with descriptions and example ids. |
 | `list_series` | Browse the dictionary, optionally by category. |
 | `describe_series` | Name, unit, frequency, source, description, aliases and cache state for given ids. |
@@ -146,7 +146,7 @@ for cross-series SQL. Note the units: `432` is the Selic target in `% p.y.`
 }
 ```
 
-Search is accent- and case-insensitive (`desemprego`, `Desemprego`, `DESEMPREGO`), matches English and Portuguese, ignores short function words (`da`, `de`, `of`, ...) in multi-word queries, and ranks exact alias hits above substring hits. The catalog includes the headline aggregates an LLM usually asks for first — IPCA in 12 months (`13522`), core IPCA (`11427`/`4466`), gross and net public debt (`13762`/`4513`) — plus Portuguese aliases such as `dívida pública` and `taxa de câmbio`. Anything not in the dictionary can still be found through the live BCB catalog search (English names), and any numeric id can be passed straight to `get_series`.
+Search is accent- and case-insensitive (`desemprego`, `Desemprego`, `DESEMPREGO`), matches English and Portuguese, ignores short function words (`da`, `de`, `of`, ...) in multi-word queries, and ranks exact alias hits above substring hits. The catalog includes the headline aggregates an LLM usually asks for first — IPCA in 12 months (`13522`), core IPCA (`11427`/`4466`), gross and net public debt (`13762`/`4513`) — plus Portuguese aliases such as `dívida pública` and `taxa de câmbio`. Anything not in the dictionary can still be found through the live BCB-SGS OData catalog search (Portuguese names), and any numeric id can be passed straight to `get_series`.
 
 Regenerate the dictionary metadata from the official catalog:
 
@@ -252,7 +252,7 @@ and add a `CHANGELOG.md` entry.
 
 ## Data source and disclaimer
 
-Data comes from the public BCB SGS endpoints (`api.bcb.gov.br` and `www3.bcb.gov.br`). Series may be revised or discontinued by the Central Bank. This project is not affiliated with the Banco Central do Brasil. Use at your own risk.
+Data comes from the public BCB endpoints: SGS time-series REST API (`api.bcb.gov.br`), SGS OData v4 catalog (`www3.bcb.gov.br/sgspub/rest/odata`), and Olinda OData (`olinda.bcb.gov.br`) for Boletim Focus expectations. Series may be revised or discontinued by the Central Bank. This project is not affiliated with the Banco Central do Brasil. Use at your own risk.
 
 ## License
 

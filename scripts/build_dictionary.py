@@ -63,23 +63,26 @@ async def check(payload: dict) -> int:
 
 
 async def refresh(payload: dict) -> int:
-    """Refresh name/unit/frequency/source from the official catalog (matched by id)."""
+    """Refresh Portuguese name and frequency from the SGS OData catalog (matched by id)."""
     updated = 0
     async with BCBClient(min_interval=0.5) as client:
         for entry in payload["series"]:
             series_id = int(entry["id"])
             try:
-                rows = await client.search_catalog(entry["name"], max_results=25)
+                rows = await client.search_catalog(str(series_id), max_results=1)
             except Exception as exc:
                 print(f"skip {series_id:>6}: search failed ({exc})")
                 continue
             match = next((row for row in rows if row["id"] == series_id), None)
             if not match:
-                print(f"skip {series_id:>6}: not found by name in the catalog")
+                print(f"skip {series_id:>6}: not found by id in the SGS OData catalog")
                 continue
             changed = {}
-            for key in ("name", "unit", "frequency", "source"):
-                value = match.get(key)
+            updates = {
+                "name_pt": match.get("name"),
+                "frequency": match.get("frequency"),
+            }
+            for key, value in updates.items():
                 if value and value != entry.get(key):
                     changed[key] = (entry.get(key), value)
                     entry[key] = value

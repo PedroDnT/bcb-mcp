@@ -11,12 +11,11 @@ PACKAGE_NAME = "bcb_mcp"
 try:
     __version__ = version(APP_NAME)
 except PackageNotFoundError:  # pragma: no cover - editable / uninstalled tree
-    __version__ = "0.2.0"
+    __version__ = "0.2.1"
 
 # --- BCB SGS & Olinda endpoints ----------------------------------------------
 SGS_DATA_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{series_id}/dados"
-SGS_SEARCH_URL = "https://www3.bcb.gov.br/sgspub/localizarseries/localizarSeries.do"
-SGS_SEARCH_HOME = "https://www3.bcb.gov.br/sgspub/"
+SGS_ODATA_URL = "https://www3.bcb.gov.br/sgspub/rest/odata"
 OLINDA_EXPECTATIVAS_URL = "https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata"
 USER_AGENT = f"{APP_NAME}/{__version__} (+https://github.com/msperlin/bcb-mcp)"
 

@@ -47,7 +47,7 @@ def register_tools(mcp: FastMCP, service: SeriesService) -> None:
             bool,
             Field(
                 description=(
-                    "Also query the live BCB-SGS catalog (English names). "
+                    "Also query the live BCB-SGS OData catalog (Portuguese names). "
                     "Set to false for an offline, dictionary-only search."
                 )
             ),
