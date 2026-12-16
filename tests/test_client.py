@@ -113,6 +113,52 @@ async def test_fetch_series_404_raises_series_not_found() -> None:
 
 
 @respx.mock
+async def test_fetch_series_404_value_not_found_is_empty_chunk() -> None:
+    body = {"erro": {"statusCode": 404, "detail": "SGSNegocioException: Value(s) not found"}}
+    route = respx.get(url__regex=DATA_URL_RE).mock(return_value=httpx.Response(404, json=body))
+    client = BCBClient(min_interval=0, max_retries=3)
+    try:
+        rows = await client.fetch_series_range(24364, dt.date(1990, 1, 1), dt.date(1999, 12, 31))
+    finally:
+        await client.close()
+    assert rows == []
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_fetch_series_keeps_data_when_early_chunk_is_empty() -> None:
+    empty = {"erro": {"statusCode": 404, "detail": "Value(s) not found"}}
+    respx.get(url__regex=DATA_URL_RE).mock(
+        side_effect=lambda request: (
+            httpx.Response(404, json=empty)
+            if request.url.params["dataInicial"].endswith("1990")
+            else httpx.Response(200, json=[{"data": "01/01/2003", "valor": "1.5"}])
+        )
+    )
+    client = BCBClient(min_interval=0, max_retries=1)
+    try:
+        rows = await client.fetch_series(24364, dt.date(1990, 1, 1), dt.date(2005, 1, 1))
+    finally:
+        await client.close()
+    assert rows == [(dt.date(2003, 1, 1), 1.5)]
+
+
+@respx.mock
+async def test_fetch_series_invalid_request_html_is_not_retried() -> None:
+    html = "<html><body>Requisição inválida!</body></html>"
+    route = respx.get(url__regex=DATA_URL_RE).mock(
+        return_value=httpx.Response(200, text=html, headers={"content-type": "text/html"})
+    )
+    client = BCBClient(min_interval=0, max_retries=3)
+    try:
+        with pytest.raises(SeriesNotFound):
+            await client.fetch_series_range(999999, dt.date(2020, 1, 1), dt.date(2020, 12, 31))
+    finally:
+        await client.close()
+    assert route.call_count == 1
+
+
+@respx.mock
 async def test_fetch_series_retries_server_errors() -> None:
     route = respx.get(url__regex=DATA_URL_RE)
     route.side_effect = [

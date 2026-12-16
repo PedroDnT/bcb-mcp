@@ -63,6 +63,19 @@ class SeriesNotFound(BCBError):
     """Raised when the SGS id does not exist or has no data in the range."""
 
 
+class NoValuesInRange(SeriesNotFound):
+    """Raised when the data API answers 404 "Value(s) not found" for a date range.
+
+    The id is valid, but the series has no observation in that range (for example
+    a chunk that ends before the series starts). Callers can treat it as empty.
+    """
+
+
+# The data API answers an unknown id with HTTP 200 and an HTML page after about
+# 30 seconds. It is deterministic, so it is not retried.
+_INVALID_REQUEST_MARKERS = ("Requisição inválida", "Requisi&ccedil;&atilde;o Inv&aacute;lida")
+
+
 def parse_bcb_date(text: str) -> dt.date:
     """Parse the dd/mm/yyyy dates returned by the data API."""
     return dt.datetime.strptime(text.strip(), DATE_FMT_BCB).date()
@@ -146,7 +159,10 @@ class BCBClient:
             "dataInicial": first_date.strftime(DATE_FMT_BCB),
             "dataFinal": last_date.strftime(DATE_FMT_BCB),
         }
-        payload = await self._get_json(url, params)
+        try:
+            payload = await self._get_json(url, params)
+        except NoValuesInRange:
+            return []
         if isinstance(payload, dict):
             message = payload.get("error") or payload.get("message") or str(payload)
             raise BCBError(f"SGS {series_id}: {message}")
@@ -188,6 +204,8 @@ class BCBClient:
                 async with self._semaphore:
                     response = await self._client.get(url, params=params)
                 if response.status_code == 404:
+                    if "Value(s) not found" in response.text:
+                        raise NoValuesInRange(f"no values in range for {url}")
                     raise SeriesNotFound(f"BCB returned 404 for {url}")
                 if response.status_code == 429 or response.status_code >= 500:
                     raise BCBError(f"HTTP {response.status_code} from BCB")
@@ -195,6 +213,10 @@ class BCBClient:
                 try:
                     return response.json()
                 except ValueError:
+                    if any(marker in response.text for marker in _INVALID_REQUEST_MARKERS):
+                        raise SeriesNotFound(
+                            f"BCB rejected the request as invalid (unknown series id?): {url}"
+                        ) from None
                     text = response.text[:200]
                     raise BCBError(f"BCB returned non-JSON payload: {text!r}") from None
             except SeriesNotFound:
