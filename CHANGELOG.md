@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Fixed `get_series()` failing for a whole series when one 10-year download
+  chunk falls before the series starts (for example IBC-Br, id 24364, requested
+  from 1990). The data API answers such a chunk with HTTP 404 "Value(s) not
+  found"; the client now treats it as an empty chunk.
+- An unknown series id no longer costs three retries. The data API answers it
+  with HTTP 200 and an HTML "Requisição inválida" page after about 30 seconds;
+  the client now reports it as not found after the first reply.
+
 ## 0.2.1 (2026-12-15)
 
 Migration of live SGS catalog search to BCB's new OData v4 API (Comunicado BCB nº 46.468).
