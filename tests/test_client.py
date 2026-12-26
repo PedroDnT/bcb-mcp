@@ -159,6 +159,27 @@ async def test_fetch_series_invalid_request_html_is_not_retried() -> None:
 
 
 @respx.mock
+async def test_fetch_series_keeps_period_that_ends_last() -> None:
+    # TR (226): 01/07/2026 has the "31 June" period (to 31/07) and the normal one.
+    respx.get(url__regex=DATA_URL_RE).mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"data": "01/07/2026", "dataFim": "01/08/2026", "valor": "0.1729"},
+                {"data": "01/07/2026", "dataFim": "31/07/2026", "valor": "0.1711"},
+                {"data": "02/07/2026", "dataFim": "02/08/2026", "valor": "0.1710"},
+            ],
+        )
+    )
+    client = BCBClient(min_interval=0)
+    try:
+        rows = await client.fetch_series_range(226, dt.date(2026, 7, 1), dt.date(2026, 7, 2))
+    finally:
+        await client.close()
+    assert rows == [(dt.date(2026, 7, 1), 0.1729), (dt.date(2026, 7, 2), 0.1710)]
+
+
+@respx.mock
 async def test_fetch_series_retries_server_errors() -> None:
     route = respx.get(url__regex=DATA_URL_RE)
     route.side_effect = [

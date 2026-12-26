@@ -169,7 +169,12 @@ class BCBClient:
         if not isinstance(payload, list):
             raise BCBError(f"SGS {series_id}: unexpected response {type(payload).__name__}")
 
-        rows: list[tuple[dt.date, float | None]] = []
+        # Period series (TR 226, TBF 253) give each value for a period from
+        # `data` to `dataFim`. BCB moves periods whose start day does not exist
+        # (e.g. 31 June) to the 1st of the next month, so one date can hold 2-4
+        # values. Keep the standard one-month period: the one that ends last.
+        best: dict[dt.date, tuple[dt.date | None, float | None]] = {}
+        dropped = 0
         for item in payload:
             if not isinstance(item, dict) or "data" not in item:
                 continue
@@ -179,8 +184,22 @@ class BCBClient:
                 value = float(raw_value.replace(",", ".")) if raw_value not in ("", "-") else None
             except ValueError:
                 value = None
-            rows.append((parse_bcb_date(str(item["data"])), value))
-        return rows
+            ref_date = parse_bcb_date(str(item["data"]))
+            raw_end = item.get("dataFim")
+            end = parse_bcb_date(str(raw_end)) if raw_end else None
+            if ref_date in best:
+                dropped += 1
+                kept_end = best[ref_date][0]
+                if kept_end is not None and (end is None or end <= kept_end):
+                    continue
+            best[ref_date] = (end, value)
+        if dropped:
+            logger.info(
+                "SGS %s: kept the period that ends last for %d date(s) with several periods",
+                series_id,
+                dropped,
+            )
+        return [(ref_date, value) for ref_date, (_end, value) in sorted(best.items())]
 
     async def fetch_series(
         self, series_id: int, first_date: dt.date, last_date: dt.date

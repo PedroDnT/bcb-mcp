@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- TR (226), TBF (253) and other period series: BCB gives each value for a
+  period (`data` to `dataFim`) and moves periods whose start day does not exist
+  (e.g. 31 June) to the 1st of the next month, so one date can hold 2 to 4
+  values. The client kept whichever row came last; it now keeps the standard
+  one-month period (the one that ends last) on purpose, and logs how many
+  periods it dropped.
 - Fixed `get_series()` failing for a whole series when one 10-year download
   chunk falls before the series starts (for example IBC-Br, id 24364, requested
   from 1990). The data API answers such a chunk with HTTP 404 "Value(s) not
